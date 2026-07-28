@@ -104,6 +104,35 @@ Todo 包含四种来源：
 
 第一版支持分类、搜索、收藏、最近使用和编辑配置，不尝试代替使用者自动登录后台。
 
+### 6.1 首批默认入口
+
+从 `D:\Downloads\bookmarks_2026_7_28.html` 中筛选以下资源作为工作台的首批默认入口。
+
+核心业务后台：
+
+- 环球营销管理平台：`https://crm3.hqwx.com/home`
+- 机构管理后台：`https://admin2.hqwx.com/home`
+- 直播管理后台：`https://liveplatform.98809.com/#/classAndLesson/index`
+- 神策数据：`https://sc.hqwx.com/sf/plans/`
+- 环球大数据平台：`https://bigdata.hqwx.com/#/selfAnalysis/Impromptu`
+
+辅助工具：
+
+- AI 外呼：`https://aicc.tanyibot.com/active-callout-center/phoneTaskV2`
+- 小鹅通商家后台：`https://admin.xiaoe-tech.com/t/merchant/index`
+- 环球企业邮箱：`https://mail.hqwx.com/static/sirius-web/#mailbox`
+
+公司官网：
+
+- 环球网校官网：`https://www.hqwx.com/`
+- 环球青藤官网：`https://www.hqqt.com/`
+
+官网默认放在资源中心，不占用首页核心操作位；使用者仍可通过收藏将它们固定到首页。
+
+日历、数据表格和经验文档继续使用项目 `AGENTS.md` 中已确认的链接。书签中的“2026 AI 投放期数日历”属于其他项目，不导入本工作台。
+
+神策原书签包含具体 `keyword`、刷新时间戳和产品参数。默认资源使用稳定的方案列表路径，避免首页入口绑定到某一次查询；如果实际登录后必须保留 `project` 或 `product` 参数，再以浏览器最终跳转地址为准调整。
+
 ## 7. 自动化报告
 
 第一版扫描以下现有目录：
