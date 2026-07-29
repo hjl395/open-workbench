@@ -15,6 +15,7 @@ data/tasks.json
 data/settings.json
 data/task-rules.json
 data/custom-resources.json
+data/incidents.json
 data/*.tmp
 
 # Editor directories and files
