@@ -9,6 +9,7 @@ const projectDir = path.resolve(appDir, "..");
 const tasksPath = path.join(appDir, "data", "tasks.json");
 const settingsPath = path.join(appDir, "data", "settings.json");
 const rulesPath = path.join(appDir, "data", "task-rules.json");
+const customResourcesPath = path.join(appDir, "data", "custom-resources.json");
 const isProduction = process.argv.includes("--production");
 const port = Number(process.env.PORT || 4173);
 const pad = (value) => String(value).padStart(2, "0");
@@ -99,7 +100,6 @@ const resources = [
   ["sensors", "神策数据", "数据平台", "用户行为与投放分析", "https://sc.hqwx.com/sf/plans/", true],
   ["bigdata", "环球大数据平台", "数据平台", "自助分析与数仓查询", "https://bigdata.hqwx.com/#/selfAnalysis/Impromptu", true],
   ["aicc", "AI 外呼", "辅助工具", "外呼任务与进度查看", "https://aicc.tanyibot.com/active-callout-center/phoneTaskV2"],
-  ["xiaoe", "小鹅通商家后台", "辅助工具", "商品与内容运营", "https://admin.xiaoe-tech.com/t/merchant/index"],
   ["mail", "环球企业邮箱", "辅助工具", "企业邮件", "https://mail.hqwx.com/static/sirius-web/#mailbox"],
   ["data-master", "2025年数据总表-11月起", "数据表格", "投放、成本、流量、成单与接量事实表", "https://lcnp248vzb2g.feishu.cn/sheets/SP1usUroDho3wxtDlLdcOF7KnBd?sheet=f274e7", true, "qingteng-real"],
   ["data-followup", "2025年数分跟进表", "数据表格", "放量目标、档位、ROI 与调量决策", "https://lcnp248vzb2g.feishu.cn/sheets/A8kFsOLy8hVawft8Ckyc6PtMnMh?sheet=qXojIX3", true, "qingteng-real"],
@@ -109,6 +109,18 @@ const resources = [
   ["hqwx", "环球网校官网", "公司官网", "环球网校公开站点", "https://www.hqwx.com/"],
   ["hqqt", "环球青藤官网", "公司官网", "环球青藤公开站点", "https://www.hqqt.com/"]
 ].map(([id, name, category, description, href, featured = false, profile]) => ({ id, name, category, description, href, featured, profile }));
+
+async function loadResourceState() {
+  const [custom, settings] = await Promise.all([readJson(customResourcesPath, []), readJson(settingsPath, { favoriteResourceIds: [], deletedResourceIds: [] })]);
+  const deleted = new Set(settings.deletedResourceIds || []);
+  const favorites = new Set(settings.favoriteResourceIds || []);
+  const items = [...resources, ...custom].filter((item) => !deleted.has(item.id)).map((item) => ({ ...item, custom: Boolean(item.custom), favorite: favorites.has(item.id) })).sort((a, b) => Number(b.favorite) - Number(a.favorite));
+  return { items, custom, settings: { favoriteResourceIds: [...favorites], deletedResourceIds: [...deleted] } };
+}
+
+function validHttpUrl(value) {
+  try { return ["http:", "https:"].includes(new URL(value).protocol); } catch { return false; }
+}
 
 const automationDefinitions = {
   "report-volume": { cwd: path.join(projectDir, "volume-alert"), args: (period) => ["src/cli.mjs", "--period", String(period)], mode: "本地报告模式", description: "检查放量进度并生成本地报告，不发送提醒" },
@@ -178,7 +190,7 @@ const app = express();
 app.use(express.json());
 app.get("/favicon.ico", (_request, response) => response.status(204).end());
 app.get("/api/bootstrap", async (_request, response) => {
-  try { const now = new Date(); const periods = await loadCalendar(); const current = currentPeriods(periods, dateKey(now)); const [rules, settings, reports] = await Promise.all([loadRules(), readJson(settingsPath, { favoriteResourceIds: [] }), loadReports()]); const tasks = await loadTasks(now, current, rules); const favoriteIds = new Set(settings.favoriteResourceIds || []); response.json({ now: now.toISOString(), periods, current, tasks, rules, resources: resources.map((item) => ({ ...item, favorite: favoriteIds.has(item.id) })).sort((a, b) => Number(b.favorite) - Number(a.favorite)), reports, automationRuns: Object.fromEntries(Object.keys(automationDefinitions).map((id) => [id, publicRun(id)])) }); }
+  try { const now = new Date(); const periods = await loadCalendar(); const current = currentPeriods(periods, dateKey(now)); const [rules, resourceState, reports] = await Promise.all([loadRules(), loadResourceState(), loadReports()]); const tasks = await loadTasks(now, current, rules); response.json({ now: now.toISOString(), periods, current, tasks, rules, resources: resourceState.items, reports, automationRuns: Object.fromEntries(Object.keys(automationDefinitions).map((id) => [id, publicRun(id)])) }); }
   catch (error) { response.status(500).json({ error: error.message }); }
 });
 app.post("/api/tasks", async (request, response) => {
@@ -196,8 +208,25 @@ app.patch("/api/tasks/:id", async (request, response) => {
 });
 app.delete("/api/tasks/:id", async (request, response) => { const tasks = await readJson(tasksPath, []); const next = tasks.filter((task) => task.id !== request.params.id); if (next.length === tasks.length) return response.status(404).json({ error: "任务不存在" }); await writeJson(tasksPath, next); response.status(204).end(); });
 app.put("/api/settings/favorites", async (request, response) => {
-  const ids = Array.isArray(request.body.favoriteResourceIds) ? request.body.favoriteResourceIds.filter((id) => resources.some((resource) => resource.id === id)) : [];
-  const settings = { favoriteResourceIds: [...new Set(ids)] }; await writeJson(settingsPath, settings); response.json(settings);
+  const state = await loadResourceState(); const known = new Set(state.items.map((resource) => resource.id));
+  const ids = Array.isArray(request.body.favoriteResourceIds) ? request.body.favoriteResourceIds.filter((id) => known.has(id)) : [];
+  const settings = { ...state.settings, favoriteResourceIds: [...new Set(ids)] }; await writeJson(settingsPath, settings); response.json(settings);
+});
+app.post("/api/resources", async (request, response) => {
+  const name = String(request.body.name || "").trim(); const href = String(request.body.href || "").trim();
+  if (!name) return response.status(400).json({ error: "入口名称不能为空" });
+  if (!validHttpUrl(href)) return response.status(400).json({ error: "请输入有效的 http 或 https 网址" });
+  const custom = await readJson(customResourcesPath, []);
+  const resource = { id: `custom-${Date.now()}`, name, category: String(request.body.category || "辅助工具").trim() || "辅助工具", description: String(request.body.description || "").trim(), href, featured: false, custom: true };
+  custom.push(resource); await writeJson(customResourcesPath, custom); response.status(201).json(resource);
+});
+app.delete("/api/resources/:id", async (request, response) => {
+  const state = await loadResourceState();
+  if (!state.items.some((item) => item.id === request.params.id)) return response.status(404).json({ error: "入口不存在" });
+  const nextCustom = state.custom.filter((item) => item.id !== request.params.id);
+  if (nextCustom.length !== state.custom.length) await writeJson(customResourcesPath, nextCustom);
+  else await writeJson(settingsPath, { favoriteResourceIds: state.settings.favoriteResourceIds.filter((id) => id !== request.params.id), deletedResourceIds: [...new Set([...state.settings.deletedResourceIds, request.params.id])] });
+  response.status(204).end();
 });
 app.put("/api/task-rules", async (request, response) => {
   if (!Array.isArray(request.body.rules)) return response.status(400).json({ error: "规则格式错误" });
