@@ -124,6 +124,7 @@ function validHttpUrl(value) {
 }
 
 const automationDefinitions = {
+  "report-allocation": { cwd: path.join(projectDir, "allocation-config-alert"), args: (period) => ["src/cli.mjs", "--period", String(period)], mode: "只读核查", description: "按V7.3规则检查放量配置，不修改飞书" },
   "report-volume": { cwd: path.join(projectDir, "volume-alert"), args: (period) => ["src/cli.mjs", "--period", String(period)], mode: "本地报告模式", description: "检查放量进度并生成本地报告，不发送提醒" },
   "report-order": { cwd: path.join(projectDir, "order-reconciliation"), args: (period) => ["src/cli.mjs", "--period", String(period), "--dry-run"], mode: "只读预演", description: "完整取数并生成预演报告，不写入飞书" },
   "report-process": { cwd: path.join(projectDir, "process-metrics-alert"), args: (period) => ["src/cli.mjs", "--period", String(period)], mode: "本地报告模式", description: "按近5期均值输出短版学习过程指标提醒，不修改飞书" }
@@ -170,6 +171,7 @@ async function latestDirectory(root, requiredFile = null) {
 
 async function loadReports() {
   const definitions = [
+    { id: "report-allocation", name: "放量配置核查", root: path.join(projectDir, "allocation-config-alert", "reports"), json: "result.json", kind: "allocation" },
     { id: "report-volume", name: "放量进度预警", root: path.join(projectDir, "volume-alert", "reports"), json: "result.json", kind: "volume" },
     { id: "report-order", name: "每期订单核对", root: path.join(projectDir, "order-reconciliation", "reports"), json: "summary.json", kind: "order" },
     { id: "report-process", name: "学习过程指标检查", root: path.join(projectDir, "process-metrics-alert", "reports"), json: "result.json", kind: "process" }
@@ -183,7 +185,9 @@ async function loadReports() {
       const reportExists = await fs.access(path.join(latest.fullPath, "report.md")).then(() => true).catch(() => false);
       const generatedAt = data.capturedAt || data.generatedAt || latest.stat.mtime.toISOString();
       const ageHours = (Date.now() - new Date(generatedAt).getTime()) / 3600000;
-      const summary = definition.kind === "volume"
+      const summary = definition.kind === "allocation"
+        ? { errors: data.counts?.errors ?? 0, reviews: data.counts?.reviews ?? 0, insufficientSamples: data.counts?.insufficientSamples ?? 0 }
+        : definition.kind === "volume"
         ? { target: data.totals?.target, actual: data.totals?.actual, rate: data.totals?.completionRate, anomalies: data.anomalies?.length ?? 0 }
         : definition.kind === "process"
           ? {
@@ -214,6 +218,11 @@ function incidentBase({ id, source, period, severity, subject, title, reason, re
 
 async function collectCurrentIncidents() {
   const incidents = [];
+  const allocationRoot = path.join(projectDir, "allocation-config-alert", "reports"); const allocationLatest = await latestDirectory(allocationRoot, "result.json");
+  if (allocationLatest) {
+    const data = await readJson(path.join(allocationLatest.fullPath, "result.json"), null); const reportAt = data?.generatedAt || allocationLatest.stat.mtime.toISOString();
+    for (const item of data?.anomalies || []) incidents.push(incidentBase({ id: `allocation:${data.period}:${item.key}`, source: "allocation", period: data.period, severity: item.severity || "yellow", subject: item.salesperson || "配置表", title: `${item.salesperson || "配置表"}：${item.reason}`, reason: item.reason, reportId: "report-allocation", reportAt, details: item }));
+  }
   const volumeRoot = path.join(projectDir, "volume-alert", "reports"); const volumeLatest = await latestDirectory(volumeRoot, "result.json");
   if (volumeLatest) {
     const data = await readJson(path.join(volumeLatest.fullPath, "result.json"), null); const reportAt = data?.capturedAt || volumeLatest.stat.mtime.toISOString();
@@ -319,14 +328,14 @@ app.post("/api/automations/:id/run", async (request, response) => {
   if (!definition) return response.status(404).json({ error: "未知自动化" });
   if (automationRuns.get(request.params.id)?.status === "running") return response.status(409).json({ error: "该自动化正在运行" });
   const periods = await loadCalendar(); const current = currentPeriods(periods, dateKey(new Date()));
-  const defaultPeriod = request.params.id === "report-volume" ? current.delivery?.period : request.params.id === "report-process" ? current.operation?.period : current.operation?.period - 1;
+  const defaultPeriod = ["report-allocation", "report-volume"].includes(request.params.id) ? current.delivery?.period : request.params.id === "report-process" ? current.operation?.period : current.operation?.period - 1;
   const period = Number(request.body.period || defaultPeriod);
   if (!Number.isInteger(period) || !periods.some((item) => item.period === period)) return response.status(400).json({ error: "期数无效" });
   response.status(202).json({ ...runAutomation(request.params.id, period), description: definition.description });
 });
 app.get("/api/automations/:id/status", (request, response) => automationDefinitions[request.params.id] ? response.json(publicRun(request.params.id)) : response.status(404).json({ error: "未知自动化" }));
 app.get("/api/reports/:id", async (request, response) => {
-  const root = request.params.id === "report-volume" ? path.join(projectDir, "volume-alert", "reports") : request.params.id === "report-order" ? path.join(projectDir, "order-reconciliation", "reports") : request.params.id === "report-process" ? path.join(projectDir, "process-metrics-alert", "reports") : null;
+  const root = request.params.id === "report-allocation" ? path.join(projectDir, "allocation-config-alert", "reports") : request.params.id === "report-volume" ? path.join(projectDir, "volume-alert", "reports") : request.params.id === "report-order" ? path.join(projectDir, "order-reconciliation", "reports") : request.params.id === "report-process" ? path.join(projectDir, "process-metrics-alert", "reports") : null;
   if (!root) return response.status(404).send("未知报告");
   const latest = await latestDirectory(root); if (!latest) return response.status(404).send("尚未找到报告");
   try { response.type("text/plain; charset=utf-8").send(await fs.readFile(path.join(latest.fullPath, "report.md"), "utf8")); } catch { response.status(404).send("最新运行没有 Markdown 报告"); }
