@@ -1,0 +1,11 @@
+{
+  "name": "process-metrics-alert",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node src/cli.mjs",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20" }
+}

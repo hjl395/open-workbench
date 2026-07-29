@@ -1,0 +1,28 @@
+{
+  "profile": "qingteng-real",
+  "workbookToken": "AkFIsGZFfhwcl5tyYk9cMsaInkc",
+  "sheetId": "BOVCcP",
+  "range": "A1:AV34",
+  "historyPeriods": 5,
+  "warningDelta": 0.05,
+  "criticalDelta": 0.10,
+  "fixedFloors": {
+    "好友添加率": 0.85,
+    "进群率": 0.80,
+    "线索->进群率": 0.68,
+    "第一天看课率": 0.65,
+    "第一天完课率": 0.50,
+    "第一日作业率": 0.43,
+    "第二天看课率": 0.50,
+    "第二天完课率": 0.40,
+    "第二日作业率": 0.35,
+    "第三天看课率": 0.38,
+    "第三天完课率": 0.30,
+    "第三天作业率": 0.28
+  },
+  "reportsPath": "reports",
+  "calendarPaths": [
+    "D:\\企业微信聊天记录\\WXWork\\1688858303759903\\Cache\\File\\2026-07\\index.html",
+    "../2026-data-analysis-calendar.html"
+  ]
+}

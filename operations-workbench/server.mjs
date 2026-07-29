@@ -124,7 +124,8 @@ function validHttpUrl(value) {
 
 const automationDefinitions = {
   "report-volume": { cwd: path.join(projectDir, "volume-alert"), args: (period) => ["src/cli.mjs", "--period", String(period)], mode: "本地报告模式", description: "检查放量进度并生成本地报告，不发送提醒" },
-  "report-order": { cwd: path.join(projectDir, "order-reconciliation"), args: (period) => ["src/cli.mjs", "--period", String(period), "--dry-run"], mode: "只读预演", description: "完整取数并生成预演报告，不写入飞书" }
+  "report-order": { cwd: path.join(projectDir, "order-reconciliation"), args: (period) => ["src/cli.mjs", "--period", String(period), "--dry-run"], mode: "只读预演", description: "完整取数并生成预演报告，不写入飞书" },
+  "report-process": { cwd: path.join(projectDir, "process-metrics-alert"), args: (period) => ["src/cli.mjs", "--period", String(period)], mode: "本地报告模式", description: "按同组近5期均值检查学习过程指标，不修改飞书" }
 };
 const automationRuns = new Map();
 const outputTail = (value) => value.slice(-16000);
@@ -169,7 +170,8 @@ async function latestDirectory(root, requiredFile = null) {
 async function loadReports() {
   const definitions = [
     { id: "report-volume", name: "放量进度预警", root: path.join(projectDir, "volume-alert", "reports"), json: "result.json", kind: "volume" },
-    { id: "report-order", name: "每期订单核对", root: path.join(projectDir, "order-reconciliation", "reports"), json: "summary.json", kind: "order" }
+    { id: "report-order", name: "每期订单核对", root: path.join(projectDir, "order-reconciliation", "reports"), json: "summary.json", kind: "order" },
+    { id: "report-process", name: "学习过程指标检查", root: path.join(projectDir, "process-metrics-alert", "reports"), json: "result.json", kind: "process" }
   ];
   return Promise.all(definitions.map(async (definition) => {
     const latest = await latestDirectory(definition.root, definition.json);
@@ -180,7 +182,7 @@ async function loadReports() {
       const reportExists = await fs.access(path.join(latest.fullPath, "report.md")).then(() => true).catch(() => false);
       const generatedAt = data.capturedAt || data.generatedAt || latest.stat.mtime.toISOString();
       const ageHours = (Date.now() - new Date(generatedAt).getTime()) / 3600000;
-      const summary = definition.kind === "volume" ? { target: data.totals?.target, actual: data.totals?.actual, rate: data.totals?.completionRate, anomalies: data.anomalies?.length ?? 0 } : { revenue: data.totals?.totalRevenue, pureRevenue: data.totals?.pureRevenue, anomalies: data.counts?.anomalies ?? 0 };
+      const summary = definition.kind === "volume" ? { target: data.totals?.target, actual: data.totals?.actual, rate: data.totals?.completionRate, anomalies: data.anomalies?.length ?? 0 } : definition.kind === "process" ? { red: data.counts?.red ?? 0, yellow: data.counts?.yellow ?? 0, anomalies: data.counts?.total ?? 0 } : { revenue: data.totals?.totalRevenue, pureRevenue: data.totals?.pureRevenue, anomalies: data.counts?.anomalies ?? 0 };
       return { id: definition.id, name: definition.name, kind: definition.kind, status: ageHours > 168 ? "stale" : "success", period: data.period, generatedAt, folder: latest.name, summary, reportExists };
     } catch (error) { return { id: definition.id, name: definition.name, kind: definition.kind, status: "error", message: error.message, folder: latest.name }; }
   }));
@@ -239,14 +241,14 @@ app.post("/api/automations/:id/run", async (request, response) => {
   if (!definition) return response.status(404).json({ error: "未知自动化" });
   if (automationRuns.get(request.params.id)?.status === "running") return response.status(409).json({ error: "该自动化正在运行" });
   const periods = await loadCalendar(); const current = currentPeriods(periods, dateKey(new Date()));
-  const defaultPeriod = request.params.id === "report-volume" ? current.delivery?.period : current.operation?.period - 1;
+  const defaultPeriod = request.params.id === "report-volume" ? current.delivery?.period : request.params.id === "report-process" ? current.operation?.period : current.operation?.period - 1;
   const period = Number(request.body.period || defaultPeriod);
   if (!Number.isInteger(period) || !periods.some((item) => item.period === period)) return response.status(400).json({ error: "期数无效" });
   response.status(202).json({ ...runAutomation(request.params.id, period), description: definition.description });
 });
 app.get("/api/automations/:id/status", (request, response) => automationDefinitions[request.params.id] ? response.json(publicRun(request.params.id)) : response.status(404).json({ error: "未知自动化" }));
 app.get("/api/reports/:id", async (request, response) => {
-  const root = request.params.id === "report-volume" ? path.join(projectDir, "volume-alert", "reports") : request.params.id === "report-order" ? path.join(projectDir, "order-reconciliation", "reports") : null;
+  const root = request.params.id === "report-volume" ? path.join(projectDir, "volume-alert", "reports") : request.params.id === "report-order" ? path.join(projectDir, "order-reconciliation", "reports") : request.params.id === "report-process" ? path.join(projectDir, "process-metrics-alert", "reports") : null;
   if (!root) return response.status(404).send("未知报告");
   const latest = await latestDirectory(root); if (!latest) return response.status(404).send("尚未找到报告");
   try { response.type("text/plain; charset=utf-8").send(await fs.readFile(path.join(latest.fullPath, "report.md"), "utf8")); } catch { response.status(404).send("最新运行没有 Markdown 报告"); }
