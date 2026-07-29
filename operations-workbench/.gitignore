@@ -12,6 +12,8 @@ dist
 dist-ssr
 *.local
 data/tasks.json
+data/settings.json
+data/task-rules.json
 data/*.tmp
 
 # Editor directories and files

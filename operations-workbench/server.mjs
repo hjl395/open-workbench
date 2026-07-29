@@ -1,11 +1,14 @@
 import express from "express";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const appDir = path.dirname(fileURLToPath(import.meta.url));
 const projectDir = path.resolve(appDir, "..");
 const tasksPath = path.join(appDir, "data", "tasks.json");
+const settingsPath = path.join(appDir, "data", "settings.json");
+const rulesPath = path.join(appDir, "data", "task-rules.json");
 const isProduction = process.argv.includes("--production");
 const port = Number(process.env.PORT || 4173);
 const pad = (value) => String(value).padStart(2, "0");
@@ -54,23 +57,36 @@ function currentPeriods(periods, today) {
   };
 }
 
-function automaticTasks(now, current) {
-  const date = dateKey(now);
-  const weekday = now.getDay();
-  const tasks = [];
-  if (weekday >= 1 && weekday <= 5 && current.delivery) tasks.push({ id: `auto-volume-${date}-${current.delivery.period}`, title: `检查 ${current.delivery.period} 期放量进度`, source: "automatic", status: "todo", period: current.delivery.period, dueDate: date, note: "核对缺量、支付成功率和渠道异常。", resourceIds: ["data-master", "data-followup", "report-volume"], createdAt: now.toISOString() });
-  if (weekday === 1 && current.operation) {
-    tasks.push({ id: `auto-cost-${date}-${current.operation.period}`, title: `切换 ${current.operation.period} 期每期成本`, source: "automatic", status: "todo", period: current.operation.period, dueDate: date, note: "核对 B3 与透视表期数，检查四项汇总。", resourceIds: ["data-master"], createdAt: now.toISOString() });
-    tasks.push({ id: `auto-performance-${date}-${current.operation.period - 1}`, title: `核对 ${current.operation.period - 1} 期销售业绩`, source: "automatic", status: "todo", period: current.operation.period - 1, dueDate: date, note: "合并成单、数仓和特殊业绩，剔除退款、换课和重复转正。", resourceIds: ["data-master", "report-order"], createdAt: now.toISOString() });
-  }
-  if (weekday === 5 && current.delivery) tasks.push({ id: `auto-shortage-${date}-${current.delivery.period}`, title: `输出 ${current.delivery.period} 期周五缺量`, source: "automatic", status: "todo", period: current.delivery.period, dueDate: date, note: "导入学员信息，输出朋友圈与抖音缺量。", resourceIds: ["crm", "data-followup"], createdAt: now.toISOString() });
-  return tasks;
+const defaultRules = [
+  { id: "weekday-volume", name: "工作日放量检查", enabled: true, weekdays: [1, 2, 3, 4, 5], periodType: "delivery", titleTemplate: "检查 {period} 期放量进度", note: "核对缺量、支付成功率和渠道异常。", resourceIds: ["data-master", "data-followup", "report-volume"] },
+  { id: "monday-cost", name: "周一切换每期成本", enabled: true, weekdays: [1], periodType: "operation", titleTemplate: "切换 {period} 期每期成本", note: "核对 B3 与透视表期数，检查四项汇总。", resourceIds: ["data-master"] },
+  { id: "monday-performance", name: "周一核对上一运营期业绩", enabled: true, weekdays: [1], periodType: "previousOperation", titleTemplate: "核对 {period} 期销售业绩", note: "合并成单、数仓和特殊业绩，剔除退款、换课和重复转正。", resourceIds: ["data-master", "report-order"] },
+  { id: "friday-shortage", name: "周五输出缺量", enabled: true, weekdays: [5], periodType: "delivery", titleTemplate: "输出 {period} 期周五缺量", note: "导入学员信息，输出朋友圈与抖音缺量。", resourceIds: ["crm", "data-followup"] }
+];
+
+function periodForRule(rule, current) {
+  if (rule.periodType === "delivery") return current.delivery?.period;
+  if (rule.periodType === "operation") return current.operation?.period;
+  if (rule.periodType === "previousOperation") return current.operation ? current.operation.period - 1 : null;
+  return null;
 }
 
-async function loadTasks(now, current) {
+function automaticTasks(now, current, rules) {
+  const date = dateKey(now);
+  const weekday = now.getDay();
+  return rules.filter((rule) => rule.enabled && rule.weekdays.includes(weekday)).flatMap((rule) => {
+    const period = periodForRule(rule, current);
+    if (!period) return [];
+    return [{ id: `auto-${rule.id}-${date}-${period}`, ruleId: rule.id, title: rule.titleTemplate.replaceAll("{period}", period), source: "automatic", status: "todo", period, dueDate: date, note: rule.note, resourceIds: rule.resourceIds, createdAt: now.toISOString() }];
+  });
+}
+
+async function loadRules() { return readJson(rulesPath, defaultRules); }
+
+async function loadTasks(now, current, rules) {
   const stored = await readJson(tasksPath, []);
   const known = new Set(stored.map((task) => task.id));
-  const additions = automaticTasks(now, current).filter((task) => !known.has(task.id));
+  const additions = automaticTasks(now, current, rules).filter((task) => !known.has(task.id));
   const tasks = [...stored, ...additions];
   if (additions.length) await writeJson(tasksPath, tasks);
   return tasks;
@@ -93,6 +109,38 @@ const resources = [
   ["hqwx", "环球网校官网", "公司官网", "环球网校公开站点", "https://www.hqwx.com/"],
   ["hqqt", "环球青藤官网", "公司官网", "环球青藤公开站点", "https://www.hqqt.com/"]
 ].map(([id, name, category, description, href, featured = false, profile]) => ({ id, name, category, description, href, featured, profile }));
+
+const automationDefinitions = {
+  "report-volume": { cwd: path.join(projectDir, "volume-alert"), args: (period) => ["src/cli.mjs", "--period", String(period)], mode: "本地报告模式", description: "检查放量进度并生成本地报告，不发送提醒" },
+  "report-order": { cwd: path.join(projectDir, "order-reconciliation"), args: (period) => ["src/cli.mjs", "--period", String(period), "--dry-run"], mode: "只读预演", description: "完整取数并生成预演报告，不写入飞书" }
+};
+const automationRuns = new Map();
+const outputTail = (value) => value.slice(-16000);
+
+function publicRun(id) {
+  const run = automationRuns.get(id);
+  return run ? { ...run, pid: undefined } : { id, status: "idle" };
+}
+
+function runAutomation(id, period) {
+  const definition = automationDefinitions[id];
+  const startedAt = new Date();
+  const state = { id, status: "running", period, mode: definition.mode, command: `node ${definition.args(period).join(" ")}`, startedAt: startedAt.toISOString(), stdout: "", stderr: "" };
+  automationRuns.set(id, state);
+  const child = spawn(process.execPath, definition.args(period), { cwd: definition.cwd, shell: false, windowsHide: true });
+  state.pid = child.pid;
+  child.stdout.on("data", (chunk) => { state.stdout = outputTail(state.stdout + chunk.toString("utf8")); });
+  child.stderr.on("data", (chunk) => { state.stderr = outputTail(state.stderr + chunk.toString("utf8")); });
+  child.on("error", (error) => { state.stderr = outputTail(`${state.stderr}\n${error.message}`); });
+  child.on("close", (exitCode) => {
+    state.status = exitCode === 0 ? "success" : "error";
+    state.exitCode = exitCode;
+    state.finishedAt = new Date().toISOString();
+    state.durationMs = new Date(state.finishedAt).getTime() - startedAt.getTime();
+    delete state.pid;
+  });
+  return publicRun(id);
+}
 
 async function latestDirectory(root, requiredFile = null) {
   try {
@@ -130,7 +178,7 @@ const app = express();
 app.use(express.json());
 app.get("/favicon.ico", (_request, response) => response.status(204).end());
 app.get("/api/bootstrap", async (_request, response) => {
-  try { const now = new Date(); const periods = await loadCalendar(); const current = currentPeriods(periods, dateKey(now)); const [tasks, reports] = await Promise.all([loadTasks(now, current), loadReports()]); response.json({ now: now.toISOString(), periods, current, tasks, resources, reports }); }
+  try { const now = new Date(); const periods = await loadCalendar(); const current = currentPeriods(periods, dateKey(now)); const [rules, settings, reports] = await Promise.all([loadRules(), readJson(settingsPath, { favoriteResourceIds: [] }), loadReports()]); const tasks = await loadTasks(now, current, rules); const favoriteIds = new Set(settings.favoriteResourceIds || []); response.json({ now: now.toISOString(), periods, current, tasks, rules, resources: resources.map((item) => ({ ...item, favorite: favoriteIds.has(item.id) })).sort((a, b) => Number(b.favorite) - Number(a.favorite)), reports, automationRuns: Object.fromEntries(Object.keys(automationDefinitions).map((id) => [id, publicRun(id)])) }); }
   catch (error) { response.status(500).json({ error: error.message }); }
 });
 app.post("/api/tasks", async (request, response) => {
@@ -147,6 +195,27 @@ app.patch("/api/tasks/:id", async (request, response) => {
   await writeJson(tasksPath, tasks); response.json(tasks[index]);
 });
 app.delete("/api/tasks/:id", async (request, response) => { const tasks = await readJson(tasksPath, []); const next = tasks.filter((task) => task.id !== request.params.id); if (next.length === tasks.length) return response.status(404).json({ error: "任务不存在" }); await writeJson(tasksPath, next); response.status(204).end(); });
+app.put("/api/settings/favorites", async (request, response) => {
+  const ids = Array.isArray(request.body.favoriteResourceIds) ? request.body.favoriteResourceIds.filter((id) => resources.some((resource) => resource.id === id)) : [];
+  const settings = { favoriteResourceIds: [...new Set(ids)] }; await writeJson(settingsPath, settings); response.json(settings);
+});
+app.put("/api/task-rules", async (request, response) => {
+  if (!Array.isArray(request.body.rules)) return response.status(400).json({ error: "规则格式错误" });
+  const allowedPeriodTypes = new Set(["delivery", "operation", "previousOperation"]);
+  const rules = request.body.rules.map((rule, index) => ({ id: String(rule.id || `rule-${Date.now()}-${index}`).replace(/[^a-zA-Z0-9_-]/g, ""), name: String(rule.name || "未命名规则").trim(), enabled: Boolean(rule.enabled), weekdays: [...new Set((rule.weekdays || []).map(Number).filter((day) => day >= 0 && day <= 6))], periodType: allowedPeriodTypes.has(rule.periodType) ? rule.periodType : "delivery", titleTemplate: String(rule.titleTemplate || "处理 {period} 期任务").trim(), note: String(rule.note || "").trim(), resourceIds: (rule.resourceIds || []).filter((id) => resources.some((resource) => resource.id === id)) }));
+  await writeJson(rulesPath, rules); response.json({ rules });
+});
+app.post("/api/automations/:id/run", async (request, response) => {
+  const definition = automationDefinitions[request.params.id];
+  if (!definition) return response.status(404).json({ error: "未知自动化" });
+  if (automationRuns.get(request.params.id)?.status === "running") return response.status(409).json({ error: "该自动化正在运行" });
+  const periods = await loadCalendar(); const current = currentPeriods(periods, dateKey(new Date()));
+  const defaultPeriod = request.params.id === "report-volume" ? current.delivery?.period : current.operation?.period - 1;
+  const period = Number(request.body.period || defaultPeriod);
+  if (!Number.isInteger(period) || !periods.some((item) => item.period === period)) return response.status(400).json({ error: "期数无效" });
+  response.status(202).json({ ...runAutomation(request.params.id, period), description: definition.description });
+});
+app.get("/api/automations/:id/status", (request, response) => automationDefinitions[request.params.id] ? response.json(publicRun(request.params.id)) : response.status(404).json({ error: "未知自动化" }));
 app.get("/api/reports/:id", async (request, response) => {
   const root = request.params.id === "report-volume" ? path.join(projectDir, "volume-alert", "reports") : request.params.id === "report-order" ? path.join(projectDir, "order-reconciliation", "reports") : null;
   if (!root) return response.status(404).send("未知报告");
