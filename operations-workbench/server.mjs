@@ -10,6 +10,7 @@ const tasksPath = path.join(appDir, "data", "tasks.json");
 const settingsPath = path.join(appDir, "data", "settings.json");
 const rulesPath = path.join(appDir, "data", "task-rules.json");
 const customResourcesPath = path.join(appDir, "data", "custom-resources.json");
+const incidentsPath = path.join(appDir, "data", "incidents.json");
 const isProduction = process.argv.includes("--production");
 const port = Number(process.env.PORT || 4173);
 const pad = (value) => String(value).padStart(2, "0");
@@ -125,7 +126,7 @@ function validHttpUrl(value) {
 const automationDefinitions = {
   "report-volume": { cwd: path.join(projectDir, "volume-alert"), args: (period) => ["src/cli.mjs", "--period", String(period)], mode: "本地报告模式", description: "检查放量进度并生成本地报告，不发送提醒" },
   "report-order": { cwd: path.join(projectDir, "order-reconciliation"), args: (period) => ["src/cli.mjs", "--period", String(period), "--dry-run"], mode: "只读预演", description: "完整取数并生成预演报告，不写入飞书" },
-  "report-process": { cwd: path.join(projectDir, "process-metrics-alert"), args: (period) => ["src/cli.mjs", "--period", String(period)], mode: "本地报告模式", description: "按同组近5期均值检查学习过程指标，不修改飞书" }
+  "report-process": { cwd: path.join(projectDir, "process-metrics-alert"), args: (period) => ["src/cli.mjs", "--period", String(period)], mode: "本地报告模式", description: "按近5期均值输出短版学习过程指标提醒，不修改飞书" }
 };
 const automationRuns = new Map();
 const outputTail = (value) => value.slice(-16000);
@@ -182,17 +183,80 @@ async function loadReports() {
       const reportExists = await fs.access(path.join(latest.fullPath, "report.md")).then(() => true).catch(() => false);
       const generatedAt = data.capturedAt || data.generatedAt || latest.stat.mtime.toISOString();
       const ageHours = (Date.now() - new Date(generatedAt).getTime()) / 3600000;
-      const summary = definition.kind === "volume" ? { target: data.totals?.target, actual: data.totals?.actual, rate: data.totals?.completionRate, anomalies: data.anomalies?.length ?? 0 } : definition.kind === "process" ? { red: data.counts?.red ?? 0, yellow: data.counts?.yellow ?? 0, anomalies: data.counts?.total ?? 0 } : { revenue: data.totals?.totalRevenue, pureRevenue: data.totals?.pureRevenue, anomalies: data.counts?.anomalies ?? 0 };
+      const summary = definition.kind === "volume"
+        ? { target: data.totals?.target, actual: data.totals?.actual, rate: data.totals?.completionRate, anomalies: data.anomalies?.length ?? 0 }
+        : definition.kind === "process"
+          ? {
+              alerts: data.counts?.alerts ?? data.alerts?.length ?? data.counts?.total ?? 0,
+              dataIssues: data.counts?.dataIssues ?? data.dataIssues?.length ?? 0,
+              immature: data.immatureMetrics?.length ?? 0
+            }
+          : { revenue: data.totals?.totalRevenue, pureRevenue: data.totals?.pureRevenue, anomalies: data.counts?.anomalies ?? 0 };
       return { id: definition.id, name: definition.name, kind: definition.kind, status: ageHours > 168 ? "stale" : "success", period: data.period, generatedAt, folder: latest.name, summary, reportExists };
     } catch (error) { return { id: definition.id, name: definition.name, kind: definition.kind, status: "error", message: error.message, folder: latest.name }; }
   }));
+}
+
+function parseCsv(text) {
+  const rows = []; let row = []; let value = ""; let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quoted) { if (char === '"' && text[index + 1] === '"') { value += '"'; index += 1; } else if (char === '"') quoted = false; else value += char; }
+    else if (char === '"') quoted = true; else if (char === ",") { row.push(value); value = ""; } else if (char === "\n") { row.push(value.replace(/\r$/, "")); rows.push(row); row = []; value = ""; } else value += char;
+  }
+  if (value.length || row.length) { row.push(value.replace(/\r$/, "")); rows.push(row); }
+  return rows;
+}
+
+function incidentBase({ id, source, period, severity, subject, title, reason, reportId, reportAt, details = {} }) {
+  return { id, source, period, severity, subject, title, reason, reportId, reportAt, details };
+}
+
+async function collectCurrentIncidents() {
+  const incidents = [];
+  const volumeRoot = path.join(projectDir, "volume-alert", "reports"); const volumeLatest = await latestDirectory(volumeRoot, "result.json");
+  if (volumeLatest) {
+    const data = await readJson(path.join(volumeLatest.fullPath, "result.json"), null); const reportAt = data?.capturedAt || volumeLatest.stat.mtime.toISOString();
+    for (const item of data?.anomalies || []) incidents.push(incidentBase({ id: `volume:${data.period}:${item.key || `${item.salesperson}:${item.type}`}`, source: "volume", period: data.period, severity: item.severity || "yellow", subject: item.salesperson || "数据表", title: `${item.salesperson || "数据表"}：${item.reason}`, reason: item.reason, reportId: "report-volume", reportAt, details: item }));
+  }
+  const processRoot = path.join(projectDir, "process-metrics-alert", "reports"); const processLatest = await latestDirectory(processRoot, "result.json");
+  if (processLatest) {
+    const data = await readJson(path.join(processLatest.fullPath, "result.json"), null); const reportAt = data?.generatedAt || processLatest.stat.mtime.toISOString();
+    for (const item of data?.anomalies || []) incidents.push(incidentBase({ id: `process:${data.period}:${item.group}:${item.metric}:${item.type}`, source: "process", period: data.period, severity: item.severity || "yellow", subject: `${item.group}组`, title: `${item.group}组｜${item.metric}`, reason: item.reason, reportId: "report-process", reportAt, details: item }));
+  }
+  const orderRoot = path.join(projectDir, "order-reconciliation", "reports"); const orderLatest = await latestDirectory(orderRoot, "summary.json");
+  if (orderLatest) {
+    const summary = await readJson(path.join(orderLatest.fullPath, "summary.json"), null); const csvPath = path.join(orderLatest.fullPath, "anomalies.csv");
+    const rows = await fs.readFile(csvPath, "utf8").then(parseCsv).catch(() => []); const headers = rows[0] || []; const objects = rows.slice(1).filter((row) => row.some(Boolean)).map((row) => Object.fromEntries(headers.map((header, index) => [header.replace(/^\uFEFF/, ""), row[index] || ""])));
+    const groups = new Map();
+    for (const item of objects.filter((row) => ["warning", "error", "red", "yellow"].includes(row["级别"]))) { const code = item["异常代码"] || "UNKNOWN"; const group = groups.get(code) || []; group.push(item); groups.set(code, group); }
+    for (const [code, items] of groups) { const first = items[0]; const severity = items.some((item) => ["error", "red"].includes(item["级别"])) ? "red" : "yellow"; incidents.push(incidentBase({ id: `order:${summary.period}:${code}`, source: "order", period: summary.period, severity, subject: "订单核对", title: `${first["说明"]}（${items.length}笔）`, reason: first["说明"], reportId: "report-order", reportAt: summary.generatedAt, details: { code, count: items.length, samples: items.slice(0, 10) } })); }
+  }
+  return incidents;
+}
+
+async function syncIncidents() {
+  const stored = await readJson(incidentsPath, []); const current = await collectCurrentIncidents(); const currentMap = new Map(current.map((item) => [item.id, item])); const now = new Date().toISOString();
+  const next = stored.map((item) => ({ ...item })); const index = new Map(next.map((item, position) => [item.id, position]));
+  for (const item of current) {
+    const position = index.get(item.id);
+    if (position == null) { next.push({ ...item, status: "todo", note: "", active: true, firstSeenAt: item.reportAt, latestSeenAt: item.reportAt, lastReportAt: item.reportAt, occurrences: 1, history: [{ at: now, action: "发现异常" }] }); continue; }
+    const previous = next[position]; const changedReport = previous.lastReportAt !== item.reportAt; const reopened = previous.status === "recovered";
+    next[position] = { ...previous, ...item, status: reopened ? "todo" : previous.status, active: true, latestSeenAt: changedReport ? item.reportAt : previous.latestSeenAt, lastReportAt: item.reportAt, occurrences: changedReport ? (previous.occurrences || 1) + 1 : previous.occurrences || 1, history: changedReport || reopened ? [...(previous.history || []), { at: now, action: reopened ? "异常再次出现" : "最新报告仍检测到" }] : previous.history || [] };
+  }
+  for (let position = 0; position < next.length; position += 1) {
+    const item = next[position]; if (currentMap.has(item.id) || !item.active) continue;
+    if (["resolved", "false_positive"].includes(item.status)) next[position] = { ...item, active: false };
+    else next[position] = { ...item, active: false, status: "recovered", recoveredAt: now, history: [...(item.history || []), { at: now, action: "最新报告已不再出现" }] };
+  }
+  await writeJson(incidentsPath, next); return next.sort((a, b) => (b.latestSeenAt || "").localeCompare(a.latestSeenAt || ""));
 }
 
 const app = express();
 app.use(express.json());
 app.get("/favicon.ico", (_request, response) => response.status(204).end());
 app.get("/api/bootstrap", async (_request, response) => {
-  try { const now = new Date(); const periods = await loadCalendar(); const current = currentPeriods(periods, dateKey(now)); const [rules, resourceState, reports] = await Promise.all([loadRules(), loadResourceState(), loadReports()]); const tasks = await loadTasks(now, current, rules); response.json({ now: now.toISOString(), periods, current, tasks, rules, resources: resourceState.items, reports, automationRuns: Object.fromEntries(Object.keys(automationDefinitions).map((id) => [id, publicRun(id)])) }); }
+  try { const now = new Date(); const periods = await loadCalendar(); const current = currentPeriods(periods, dateKey(now)); const [rules, resourceState, reports, incidents] = await Promise.all([loadRules(), loadResourceState(), loadReports(), syncIncidents()]); const tasks = await loadTasks(now, current, rules); response.json({ now: now.toISOString(), periods, current, tasks, rules, resources: resourceState.items, reports, incidents, automationRuns: Object.fromEntries(Object.keys(automationDefinitions).map((id) => [id, publicRun(id)])) }); }
   catch (error) { response.status(500).json({ error: error.message }); }
 });
 app.post("/api/tasks", async (request, response) => {
@@ -209,6 +273,20 @@ app.patch("/api/tasks/:id", async (request, response) => {
   await writeJson(tasksPath, tasks); response.json(tasks[index]);
 });
 app.delete("/api/tasks/:id", async (request, response) => { const tasks = await readJson(tasksPath, []); const next = tasks.filter((task) => task.id !== request.params.id); if (next.length === tasks.length) return response.status(404).json({ error: "任务不存在" }); await writeJson(tasksPath, next); response.status(204).end(); });
+app.patch("/api/incidents/:id", async (request, response) => {
+  const incidents = await readJson(incidentsPath, []); const index = incidents.findIndex((item) => item.id === request.params.id); if (index < 0) return response.status(404).json({ error: "异常不存在" });
+  const statuses = new Set(["todo", "doing", "resolved", "false_positive", "recovered"]); const changes = {};
+  if ("status" in request.body) { if (!statuses.has(request.body.status)) return response.status(400).json({ error: "处理状态无效" }); changes.status = request.body.status; }
+  if ("note" in request.body) changes.note = String(request.body.note || "").trim();
+  const action = changes.status && changes.status !== incidents[index].status ? `状态改为${changes.status}` : "更新处理备注";
+  incidents[index] = { ...incidents[index], ...changes, updatedAt: new Date().toISOString(), history: [...(incidents[index].history || []), { at: new Date().toISOString(), action }] }; await writeJson(incidentsPath, incidents); response.json(incidents[index]);
+});
+app.post("/api/incidents/:id/task", async (request, response) => {
+  const [incidents, tasks] = await Promise.all([readJson(incidentsPath, []), readJson(tasksPath, [])]); const index = incidents.findIndex((item) => item.id === request.params.id); if (index < 0) return response.status(404).json({ error: "异常不存在" });
+  const existing = tasks.find((task) => task.id === incidents[index].taskId); if (existing) return response.json(existing);
+  const incident = incidents[index]; const task = { id: `incident-${Date.now()}`, title: `处理：${incident.title}`, source: "incident", status: "todo", period: incident.period, dueDate: dateKey(new Date()), note: `${incident.reason}\n来源：${incident.source} 自动化异常`, resourceIds: [incident.reportId].filter(Boolean), incidentId: incident.id, createdAt: new Date().toISOString() };
+  tasks.push(task); incidents[index] = { ...incident, taskId: task.id, history: [...(incident.history || []), { at: new Date().toISOString(), action: "已转为 Todo" }] }; await writeJson(tasksPath, tasks); await writeJson(incidentsPath, incidents); response.status(201).json(task);
+});
 app.put("/api/settings/favorites", async (request, response) => {
   const state = await loadResourceState(); const known = new Set(state.items.map((resource) => resource.id));
   const ids = Array.isArray(request.body.favoriteResourceIds) ? request.body.favoriteResourceIds.filter((id) => known.has(id)) : [];
