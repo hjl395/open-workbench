@@ -111,13 +111,16 @@ const resources = [
   ["hqwx", "环球网校官网", "公司官网", "环球网校公开站点", "https://www.hqwx.com/"],
   ["hqqt", "环球青藤官网", "公司官网", "环球青藤公开站点", "https://www.hqqt.com/"]
 ].map(([id, name, category, description, href, featured = false, profile]) => ({ id, name, category, description, href, featured, profile }));
+const defaultResourceCategories = ["业务后台", "数据平台", "数据表格", "经验文档", "辅助工具", "公司官网"];
 
 async function loadResourceState() {
-  const [custom, settings] = await Promise.all([readJson(customResourcesPath, []), readJson(settingsPath, { favoriteResourceIds: [], deletedResourceIds: [] })]);
+  const [custom, settings] = await Promise.all([readJson(customResourcesPath, []), readJson(settingsPath, { favoriteResourceIds: [], deletedResourceIds: [], customCategories: [] })]);
   const deleted = new Set(settings.deletedResourceIds || []);
   const favorites = new Set(settings.favoriteResourceIds || []);
+  const customCategories = [...new Set((settings.customCategories || []).map((item) => String(item).trim()).filter(Boolean))];
+  const categories = [...new Set([...defaultResourceCategories, ...customCategories])];
   const items = [...resources, ...custom].filter((item) => !deleted.has(item.id)).map((item) => ({ ...item, custom: Boolean(item.custom), favorite: favorites.has(item.id) })).sort((a, b) => Number(b.favorite) - Number(a.favorite));
-  return { items, custom, settings: { favoriteResourceIds: [...favorites], deletedResourceIds: [...deleted] } };
+  return { items, custom, categories, settings: { favoriteResourceIds: [...favorites], deletedResourceIds: [...deleted], customCategories } };
 }
 
 function validHttpUrl(value) {
@@ -266,7 +269,7 @@ const app = express();
 app.use(express.json());
 app.get("/favicon.ico", (_request, response) => response.status(204).end());
 app.get("/api/bootstrap", async (_request, response) => {
-  try { const now = new Date(); const periods = await loadCalendar(); const current = currentPeriods(periods, dateKey(now)); const [rules, resourceState, reports, incidents] = await Promise.all([loadRules(), loadResourceState(), loadReports(), syncIncidents()]); const tasks = await loadTasks(now, current, rules); response.json({ now: now.toISOString(), periods, current, tasks, rules, resources: resourceState.items, reports, incidents, automationRuns: Object.fromEntries(Object.keys(automationDefinitions).map((id) => [id, publicRun(id)])) }); }
+  try { const now = new Date(); const periods = await loadCalendar(); const current = currentPeriods(periods, dateKey(now)); const [rules, resourceState, reports, incidents] = await Promise.all([loadRules(), loadResourceState(), loadReports(), syncIncidents()]); const tasks = await loadTasks(now, current, rules); response.json({ now: now.toISOString(), periods, current, tasks, rules, resources: resourceState.items, categories: resourceState.categories, reports, incidents, automationRuns: Object.fromEntries(Object.keys(automationDefinitions).map((id) => [id, publicRun(id)])) }); }
   catch (error) { response.status(500).json({ error: error.message }); }
 });
 app.post("/api/tasks", async (request, response) => {
@@ -302,12 +305,22 @@ app.put("/api/settings/favorites", async (request, response) => {
   const ids = Array.isArray(request.body.favoriteResourceIds) ? request.body.favoriteResourceIds.filter((id) => known.has(id)) : [];
   const settings = { ...state.settings, favoriteResourceIds: [...new Set(ids)] }; await writeJson(settingsPath, settings); response.json(settings);
 });
+app.post("/api/resource-categories", async (request, response) => {
+  const name = String(request.body.name || "").trim();
+  if (!name) return response.status(400).json({ error: "分类名称不能为空" });
+  const state = await loadResourceState();
+  if (state.categories.some((category) => category.toLocaleLowerCase("zh-CN") === name.toLocaleLowerCase("zh-CN"))) return response.status(409).json({ error: "该分类已经存在" });
+  const settings = { ...state.settings, customCategories: [...state.settings.customCategories, name] };
+  await writeJson(settingsPath, settings); response.status(201).json({ name });
+});
 app.post("/api/resources", async (request, response) => {
   const name = String(request.body.name || "").trim(); const href = String(request.body.href || "").trim();
   if (!name) return response.status(400).json({ error: "入口名称不能为空" });
   if (!validHttpUrl(href)) return response.status(400).json({ error: "请输入有效的 http 或 https 网址" });
-  const custom = await readJson(customResourcesPath, []);
-  const resource = { id: `custom-${Date.now()}`, name, category: String(request.body.category || "辅助工具").trim() || "辅助工具", description: String(request.body.description || "").trim(), href, featured: false, custom: true };
+  const state = await loadResourceState(); const category = String(request.body.category || "辅助工具").trim() || "辅助工具";
+  if (!state.categories.includes(category)) return response.status(400).json({ error: "请选择有效的资源分类" });
+  const custom = state.custom;
+  const resource = { id: `custom-${Date.now()}`, name, category, description: String(request.body.description || "").trim(), href, featured: false, custom: true };
   custom.push(resource); await writeJson(customResourcesPath, custom); response.status(201).json(resource);
 });
 app.delete("/api/resources/:id", async (request, response) => {
@@ -315,7 +328,7 @@ app.delete("/api/resources/:id", async (request, response) => {
   if (!state.items.some((item) => item.id === request.params.id)) return response.status(404).json({ error: "入口不存在" });
   const nextCustom = state.custom.filter((item) => item.id !== request.params.id);
   if (nextCustom.length !== state.custom.length) await writeJson(customResourcesPath, nextCustom);
-  else await writeJson(settingsPath, { favoriteResourceIds: state.settings.favoriteResourceIds.filter((id) => id !== request.params.id), deletedResourceIds: [...new Set([...state.settings.deletedResourceIds, request.params.id])] });
+  else await writeJson(settingsPath, { ...state.settings, favoriteResourceIds: state.settings.favoriteResourceIds.filter((id) => id !== request.params.id), deletedResourceIds: [...new Set([...state.settings.deletedResourceIds, request.params.id])] });
   response.status(204).end();
 });
 app.put("/api/task-rules", async (request, response) => {
