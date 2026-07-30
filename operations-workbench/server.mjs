@@ -12,7 +12,8 @@ const rulesPath = path.join(appDir, "data", "task-rules.json");
 const customResourcesPath = path.join(appDir, "data", "custom-resources.json");
 const incidentsPath = path.join(appDir, "data", "incidents.json");
 const isProduction = process.argv.includes("--production");
-const port = Number(process.env.PORT || 4173);
+const portArgIndex = process.argv.indexOf("--port");
+const port = Number(portArgIndex >= 0 ? process.argv[portArgIndex + 1] : process.env.PORT || 4173);
 const pad = (value) => String(value).padStart(2, "0");
 const dateKey = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 

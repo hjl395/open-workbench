@@ -15,8 +15,7 @@ if (-not (Test-Path -LiteralPath $NodePath)) {
 }
 
 New-Item -ItemType Directory -Path $LogDirectory -Force | Out-Null
-$env:PORT = "4176"
 Set-Location -LiteralPath $WorkbenchRoot
 
 "[$(Get-Date -Format o)] Starting operations workbench" | Add-Content -LiteralPath $LogPath -Encoding UTF8
-& $NodePath "server.mjs" "--production" *>> $LogPath
+& $NodePath "server.mjs" "--production" "--port" "4176" *>> $LogPath
