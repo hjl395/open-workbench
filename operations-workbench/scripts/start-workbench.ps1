@@ -16,13 +16,9 @@ if (-not (Test-Path -LiteralPath $NodePath)) {
 }
 
 New-Item -ItemType Directory -Path $LogDirectory -Force | Out-Null
-$commandLine = "`"$NodePath`" `"$ServerPath`" --production --port 4176"
-$result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $commandLine }
-if ($result.ReturnValue -ne 0) {
-  throw "Failed to start workbench process: Win32 error $($result.ReturnValue)"
-}
+$process = Start-Process -FilePath $NodePath -ArgumentList @($ServerPath, "--production", "--port", "4176") -WindowStyle Hidden -PassThru
 
-"[$(Get-Date -Format o)] Started operations workbench (PID $($result.ProcessId))" | Add-Content -LiteralPath $LogPath -Encoding UTF8
+"[$(Get-Date -Format o)] Started operations workbench (PID $($process.Id))" | Add-Content -LiteralPath $LogPath -Encoding UTF8
 for ($attempt = 0; $attempt -lt 10; $attempt += 1) {
   Start-Sleep -Seconds 1
   if (Get-NetTCPConnection -LocalPort 4176 -State Listen -ErrorAction SilentlyContinue) {
