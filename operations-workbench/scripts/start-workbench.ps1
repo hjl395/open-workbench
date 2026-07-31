@@ -2,6 +2,7 @@ $ErrorActionPreference = "Stop"
 
 $WorkbenchRoot = Split-Path -Parent $PSScriptRoot
 $NodePath = "C:\Program Files\nodejs\node.exe"
+$ServerPath = Join-Path $WorkbenchRoot "server.mjs"
 $LogDirectory = Join-Path $WorkbenchRoot "logs"
 $LogPath = Join-Path $LogDirectory "startup.log"
 
@@ -15,7 +16,18 @@ if (-not (Test-Path -LiteralPath $NodePath)) {
 }
 
 New-Item -ItemType Directory -Path $LogDirectory -Force | Out-Null
-Set-Location -LiteralPath $WorkbenchRoot
+$commandLine = "`"$NodePath`" `"$ServerPath`" --production --port 4176"
+$result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $commandLine }
+if ($result.ReturnValue -ne 0) {
+  throw "Failed to start workbench process: Win32 error $($result.ReturnValue)"
+}
 
-"[$(Get-Date -Format o)] Starting operations workbench" | Add-Content -LiteralPath $LogPath -Encoding UTF8
-& $NodePath "server.mjs" "--production" "--port" "4176" *>> $LogPath
+"[$(Get-Date -Format o)] Started operations workbench (PID $($result.ProcessId))" | Add-Content -LiteralPath $LogPath -Encoding UTF8
+for ($attempt = 0; $attempt -lt 10; $attempt += 1) {
+  Start-Sleep -Seconds 1
+  if (Get-NetTCPConnection -LocalPort 4176 -State Listen -ErrorAction SilentlyContinue) {
+    exit 0
+  }
+}
+
+throw "Workbench process started but port 4176 did not become ready"
