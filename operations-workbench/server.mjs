@@ -314,14 +314,30 @@ app.post("/api/resource-categories", async (request, response) => {
   await writeJson(settingsPath, settings); response.status(201).json({ name });
 });
 app.post("/api/resources", async (request, response) => {
-  const name = String(request.body.name || "").trim(); const href = String(request.body.href || "").trim();
+  const name = String(request.body.name || "").trim(); const type = request.body.type === "folder" ? "folder" : "url";
+  const href = String(request.body.href || "").trim(); const folderPath = String(request.body.folderPath || "").trim();
   if (!name) return response.status(400).json({ error: "入口名称不能为空" });
-  if (!validHttpUrl(href)) return response.status(400).json({ error: "请输入有效的 http 或 https 网址" });
+  if (type === "url" && !validHttpUrl(href)) return response.status(400).json({ error: "请输入有效的 http 或 https 网址" });
+  if (type === "folder") {
+    if (!path.isAbsolute(folderPath)) return response.status(400).json({ error: "请输入完整的文件夹路径，例如 D:\\数据分析" });
+    const stat = await fs.stat(folderPath).catch(() => null);
+    if (!stat?.isDirectory()) return response.status(400).json({ error: "文件夹不存在，请检查路径是否正确" });
+  }
   const state = await loadResourceState(); const category = String(request.body.category || "辅助工具").trim() || "辅助工具";
   if (!state.categories.includes(category)) return response.status(400).json({ error: "请选择有效的资源分类" });
   const custom = state.custom;
-  const resource = { id: `custom-${Date.now()}`, name, category, description: String(request.body.description || "").trim(), href, featured: false, custom: true };
+  const resource = { id: `custom-${Date.now()}`, name, category, description: String(request.body.description || "").trim(), type, ...(type === "folder" ? { folderPath } : { href }), featured: false, custom: true };
   custom.push(resource); await writeJson(customResourcesPath, custom); response.status(201).json(resource);
+});
+app.post("/api/resources/:id/open", async (request, response) => {
+  const state = await loadResourceState(); const resource = state.items.find((item) => item.id === request.params.id);
+  if (!resource) return response.status(404).json({ error: "入口不存在" });
+  if (resource.type !== "folder" || !resource.folderPath) return response.status(400).json({ error: "该入口不是本地文件夹" });
+  if (process.platform !== "win32") return response.status(501).json({ error: "本地文件夹入口仅支持 Windows" });
+  const stat = await fs.stat(resource.folderPath).catch(() => null);
+  if (!stat?.isDirectory()) return response.status(404).json({ error: "文件夹不存在，可能已被移动或删除" });
+  const child = spawn("explorer.exe", [resource.folderPath], { detached: true, stdio: "ignore", windowsHide: true });
+  child.unref(); response.status(204).end();
 });
 app.delete("/api/resources/:id", async (request, response) => {
   const state = await loadResourceState();
