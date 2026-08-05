@@ -8,7 +8,14 @@ function anomaly(type, severity, row, reason, details = {}) {
 
 export function analyze(rows, period, config) {
   const errors = []; const reviews = []; const samples = [];
-  const parsed = rows.map((row) => ({ ...row, examples: n(row["当期例子数"]), roi: n(row["当期roi"]), moments: n(row["朋友圈/视频号"]), douyin: n(row["抖音/风车"]), redbook: n(row["小红书"]), total: n(row["总例子"]), adjusted: n(row["调量后"]) }));
+  const targetRows = [];
+  for (const row of rows) {
+    const configuredPeriod = Number(text(row["放量期数"]).match(/\d+/)?.[0]);
+    if (configuredPeriod !== Number(period)) {
+      errors.push(anomaly("wrong_allocation_period", "red", row, `放量期数为${text(row["放量期数"]) || "空"}，应为${period}期`, { configuredPeriod: Number.isFinite(configuredPeriod) ? configuredPeriod : null, expectedPeriod: Number(period) }));
+    } else targetRows.push(row);
+  }
+  const parsed = targetRows.map((row) => ({ ...row, examples: n(row["当期例子数"]), roi: n(row["当期roi"]), moments: n(row["朋友圈/视频号"]), douyin: n(row["抖音/风车"]), redbook: n(row["小红书"]), total: n(row["总例子"]), adjusted: n(row["调量后"]) }));
   for (const row of parsed) {
     const channelTotal = row.moments + row.douyin + row.redbook;
     if (channelTotal !== row.total) errors.push(anomaly("channel_total_mismatch", "red", row, `渠道合计${channelTotal}与总例子${row.total}不一致`, { channelTotal, total: row.total }));
@@ -33,5 +40,5 @@ export function analyze(rows, period, config) {
     if (actual !== expected) reviews.push(anomaly(actual ? "redbook_rank_inversion" : "redbook_rank_missing", "yellow", row, actual ? "小红书配置对象不在同人数ROI连续前列" : "ROI排名更高但未配置小红书", { roi: row.roi, recipientCount: redbookRecipients.length }));
   }
   const anomalies = [...errors, ...reviews];
-  return { schemaVersion: 1, period: Number(period), generatedAt: new Date().toISOString(), source: { spreadsheetToken: config.spreadsheetToken, sheetId: config.sheetId, sheetName: config.sheetName }, counts: { rows: parsed.length, errors: errors.length, reviews: reviews.length, insufficientSamples: samples.length }, errors, reviews, insufficientSamples: samples, anomalies };
+  return { schemaVersion: 1, period: Number(period), generatedAt: new Date().toISOString(), source: { spreadsheetToken: config.spreadsheetToken, sheetId: config.sheetId, sheetName: config.sheetName }, counts: { rows: rows.length, errors: errors.length, reviews: reviews.length, insufficientSamples: samples.length }, errors, reviews, insufficientSamples: samples, anomalies };
 }

@@ -26,5 +26,5 @@ export function rowsFromCsv(value, period) {
     headers.forEach((header, index) => { const key = header.trim(); if (key && !(key in row)) row[key] = record.values[index] || ""; });
     return row;
   })
-    .filter((row) => Number(String(row["放量期数"]).match(/\d+/)?.[0]) === Number(period) && String(row["跟进人"] || "").trim());
+    .filter((row) => String(row["跟进人"] || "").trim());
 }
