@@ -336,7 +336,7 @@ app.post("/api/resources/:id/open", async (request, response) => {
   if (process.platform !== "win32") return response.status(501).json({ error: "本地文件夹入口仅支持 Windows" });
   const stat = await fs.stat(resource.folderPath).catch(() => null);
   if (!stat?.isDirectory()) return response.status(404).json({ error: "文件夹不存在，可能已被移动或删除" });
-  const child = spawn("explorer.exe", [resource.folderPath], { detached: true, stdio: "ignore", windowsHide: true });
+  const child = spawn("explorer.exe", [resource.folderPath], { detached: true, stdio: "ignore" });
   child.unref(); response.status(204).end();
 });
 app.delete("/api/resources/:id", async (request, response) => {
