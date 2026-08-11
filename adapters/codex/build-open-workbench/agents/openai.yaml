@@ -1,0 +1,4 @@
+interface:
+  display_name: "Build Open Workbench"
+  short_description: "Generate a local role-based workbench"
+  default_prompt: "Use $build-open-workbench to map my role and generate a secure local workbench."

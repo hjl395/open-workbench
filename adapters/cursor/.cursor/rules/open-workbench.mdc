@@ -1,0 +1,6 @@
+---
+description: Build or modify an Open Workbench project
+alwaysApply: true
+---
+
+Follow the repository AGENTS.md. Treat workbench.spec.json as the source of truth. Confirm business metric definitions, keep connectors optional and read-only, never expose credentials, and run project validation after changes.

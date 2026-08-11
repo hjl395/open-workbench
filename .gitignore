@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+connections.local.json
+data/private/
+generated/
+.workbench-drafts/
+examples/**/inspection-report.json
+*.log
+.env
+.env.*
+!.env.example

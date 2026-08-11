@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "identity": {
+    "title": "内容运营工作台",
+    "role": "内容运营",
+    "audience": "业务负责人",
+    "outcome": "稳定产出高质量内容，并持续提升有效线索数量"
+  },
+  "workflows": [
+    { "id": "weekly-review", "name": "内容数据复盘", "schedule": "每周一", "output": "选题与渠道调整建议" },
+    { "id": "daily-feedback", "name": "评论与私信检查", "schedule": "每天", "output": "待跟进用户清单" },
+    { "id": "monthly-plan", "name": "月度选题规划", "schedule": "每月末", "output": "下月内容排期" }
+  ],
+  "connectors": [
+    { "id": "local-files", "type": "local-files", "label": "本地文件", "permission": "read" },
+    { "id": "lark-cli", "type": "lark-cli", "label": "飞书 CLI", "permission": "none", "profile": null },
+    { "id": "wecom-cli", "type": "wecom-cli", "label": "企微 CLI", "permission": "none" }
+  ],
+  "data": { "inspectionReport": "inspection-report.json", "dateColumn": "date" },
+  "dashboard": {
+    "metrics": [
+      { "id": "views", "label": "内容浏览量", "operation": "sum", "field": "views", "format": "number" },
+      { "id": "leads", "label": "有效线索", "operation": "sum", "field": "leads", "format": "number" },
+      { "id": "cost", "label": "内容成本", "operation": "sum", "field": "cost", "format": "currency" },
+      { "id": "lead_rate", "label": "线索转化率", "operation": "ratio", "numerator": "leads", "denominator": "views", "format": "percent" }
+    ],
+    "filters": [{ "field": "channel", "label": "渠道" }],
+    "charts": [{ "type": "line", "title": "线索趋势", "dimension": "date", "metric": "leads" }]
+  }
+}
