@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://open-workbench.dev/schema/workbench-v1.json",
+  "title": "Open Workbench specification",
+  "type": "object",
+  "required": ["version", "identity", "workflows", "connectors", "dashboard"],
+  "properties": {
+    "version": { "const": 1 },
+    "identity": {
+      "type": "object",
+      "required": ["title", "role", "outcome"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "role": { "type": "string", "minLength": 1 },
+        "outcome": { "type": "string", "minLength": 1 }
+      }
+    },
+    "workflows": { "type": "array" },
+    "connectors": { "type": "array" },
+    "dashboard": {
+      "type": "object",
+      "required": ["metrics", "filters", "charts"],
+      "properties": {
+        "metrics": { "type": "array" },
+        "filters": { "type": "array" },
+        "charts": { "type": "array" }
+      }
+    }
+  }
+}

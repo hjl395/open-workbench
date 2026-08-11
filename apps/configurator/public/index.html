@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>搭建你的工作台</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="setup-header"><div class="brand"><span>OW</span>Open Workbench</div><div class="progress"><i></i><i></i><i></i><i></i></div><span class="local-label">数据留在本机</span></header>
+    <main>
+      <aside>
+        <p class="step-label">首次搭建</p>
+        <h1>把工作讲清楚，<br />再生成工作台。</h1>
+        <p class="intro">这里收集岗位目标和重复工作。页面结构由规格生成，之后仍可交给 Agent 深度修改。</p>
+        <ol><li class="active">岗位与结果</li><li>重复工作流</li><li>数据与指标</li><li>连接工具</li></ol>
+      </aside>
+      <section class="form-area">
+        <form id="setupForm">
+          <div class="form-head"><span id="stepCount">01 / 04</span><h2 id="stepTitle">你的岗位负责什么结果？</h2><p id="stepHint">用工作语言描述，不需要考虑页面长什么样。</p></div>
+          <div class="step active" data-step="0">
+            <label>工作台名称<input name="title" required placeholder="例如：内容运营工作台" /></label>
+            <div class="two-col"><label>你的岗位<input name="role" required placeholder="例如：内容运营" /></label><label>主要服务对象<input name="audience" placeholder="例如：业务负责人" /></label></div>
+            <label>这个岗位最终要达成什么结果？<textarea name="outcome" required rows="4" placeholder="例如：稳定产出高质量内容，并持续提升有效线索数量"></textarea></label>
+          </div>
+          <div class="step" data-step="1">
+            <label>重复工作流<textarea name="workflows" rows="9" placeholder="每行一项，例如：&#10;每周一｜复盘上周内容数据｜输出选题调整建议&#10;每天下午｜检查评论与私信｜输出待跟进用户清单"></textarea></label>
+            <p class="field-note">推荐格式：触发时间｜工作名称｜最终产出</p>
+          </div>
+          <div class="step" data-step="2">
+            <label>CSV 文件绝对路径（可选）<input name="csvPath" placeholder="C:\data\content.csv 或 /Users/me/data.csv" /></label>
+            <label>日期字段（可选）<input name="dateColumn" placeholder="例如：date；留空时自动识别" /></label>
+            <div class="metric-builder"><p>第一版指标</p><div class="two-col"><label>金额字段<input name="valueField" placeholder="例如：revenue" /></label><label>分类字段<input name="categoryField" placeholder="例如：channel" /></label></div></div>
+            <p class="field-note">生成前会检查字段、日期、个人信息和疑似凭证。源文件变化后必须重新检查。</p>
+          </div>
+          <div class="step" data-step="3">
+            <fieldset><legend>可选连接器</legend><label class="toggle"><input type="checkbox" name="localFiles" checked /><span>本地文件</span><small>读取你明确选择的文件</small></label><label class="toggle"><input type="checkbox" name="lark" /><span>飞书 CLI</span><small>个人版和企业版使用独立 profile</small></label><label class="toggle"><input type="checkbox" name="wecom" /><span>企微 CLI</span><small>安装后扫码授权，默认只读</small></label></fieldset>
+            <div id="doctor" class="doctor">正在检查本机工具…</div>
+          </div>
+          <div class="form-actions"><button type="button" id="back" class="secondary" disabled>上一步</button><button type="button" id="next">继续</button></div>
+          <div id="result" aria-live="polite"></div>
+        </form>
+      </section>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
