@@ -1,0 +1,17 @@
+{
+  "name": "open-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Generate secure, local, role-based workbenches with optional business-data connectors.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node apps/configurator/server.mjs",
+    "doctor": "node packages/core/src/cli.mjs doctor",
+    "demo": "node packages/core/src/cli.mjs demo",
+    "test": "node --test",
+    "validate": "node packages/core/src/cli.mjs validate-repo",
+    "qa": "npm test && npm run validate"
+  },
+  "license": "MIT"
+}
