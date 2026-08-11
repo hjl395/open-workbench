@@ -59,6 +59,16 @@ npm run validate
 
 The demo uses synthetic content-operations data. Generated private rows are Git-ignored.
 
+## Install Agent adapters
+
+Codex users can download the adapter archive from GitHub Releases and install the
+`build-open-workbench` folder as a local Skill. WorkBuddy users can import the
+WorkBuddy adapter archive as a custom Skill. Both adapters call the same local
+core CLI, so generated projects and safety rules stay consistent.
+
+The source checkout remains the recommended first release installation because
+it keeps the generator, setup assistant, examples, and validation tools together.
+
 ## Current scope
 
 - Role and workflow specification
