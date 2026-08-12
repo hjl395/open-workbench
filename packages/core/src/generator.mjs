@@ -7,6 +7,7 @@ import { sha256 } from "./inspect.mjs";
 import { validateSpec } from "./spec.mjs";
 
 const templateDirectory = fileURLToPath(new URL("../../../apps/starter/", import.meta.url));
+const workflowModule = fileURLToPath(new URL("./workflow.mjs", import.meta.url));
 
 async function assertNewDirectory(directory) {
   try {
@@ -31,7 +32,10 @@ function workbenchMarkdown(spec) {
     "## Workflows",
     ""
   ];
-  for (const workflow of spec.workflows) lines.push(`- ${workflow.name}: ${workflow.output || workflow.purpose || ""}`);
+  for (const workflow of spec.workflows) {
+    lines.push(`- ${workflow.name} (${workflow.trigger || workflow.schedule || "按需"}): ${workflow.output || workflow.purpose || ""}`);
+    for (const step of workflow.steps) lines.push(`  - [${step.type}] ${step.title}`);
+  }
   lines.push("", "## Connectors", "");
   for (const connector of spec.connectors) lines.push(`- ${connector.id}: ${connector.permission || "none"}`);
   return `${lines.join("\n")}\n`;
@@ -57,11 +61,13 @@ export async function generateWorkbench({ specPath, outputRoot }) {
   await mkdir(path.dirname(target), { recursive: true });
   await assertNewDirectory(target);
   await cp(templateDirectory, target, { recursive: true });
+  await cp(workflowModule, path.join(target, "workflow.mjs"));
   await mkdir(path.join(target, "data", "private"), { recursive: true });
   await writeFile(path.join(target, "workbench.spec.json"), `${JSON.stringify(spec, null, 2)}\n`, "utf8");
   await writeFile(path.join(target, "WORKBENCH.md"), workbenchMarkdown(spec), "utf8");
   await writeFile(path.join(target, "data", "private", "rows.json"), `${JSON.stringify(rows)}\n`, "utf8");
-  await writeFile(path.join(target, ".gitignore"), "connections.local.json\ndata/private/\n*.log\n.env*\n", "utf8");
+  await mkdir(path.join(target, "data", "runs"), { recursive: true });
+  await writeFile(path.join(target, ".gitignore"), "connections.local.json\ndata/private/\ndata/runs/\n*.log\n.env*\n", "utf8");
   await writeFile(path.join(target, "project-metadata.json"), `${JSON.stringify({ generatedAt: new Date().toISOString(), sourceSha256: inspection?.source.sha256 ?? null, rowCount: rows.length, generatorVersion: "0.1.0" }, null, 2)}\n`, "utf8");
   return { projectDirectory: target, startCommand: `node ${JSON.stringify(path.join(target, "server.mjs"))}`, url: "http://127.0.0.1:4177" };
 }

@@ -6,7 +6,7 @@ import { redact } from "./security.mjs";
 export async function validateProject(projectDirectory) {
   const root = path.resolve(projectDirectory);
   const checks = [];
-  for (const file of ["workbench.spec.json", "WORKBENCH.md", "server.mjs", "public/index.html", "public/app.js", "public/styles.css"]) {
+  for (const file of ["workbench.spec.json", "WORKBENCH.md", "server.mjs", "workflow.mjs", "public/index.html", "public/app.js", "public/styles.css", "data/runs"]) {
     try {
       await access(path.join(root, file));
       checks.push({ id: `file:${file}`, ok: true });
