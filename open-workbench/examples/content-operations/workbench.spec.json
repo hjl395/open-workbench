@@ -1,15 +1,26 @@
 {
   "version": 1,
-  "identity": {
-    "title": "内容运营工作台",
-    "role": "内容运营",
-    "audience": "业务负责人",
-    "outcome": "稳定产出高质量内容，并持续提升有效线索数量"
-  },
+  "identity": { "title": "内容运营工作台", "role": "内容运营", "audience": "业务负责人", "outcome": "稳定产出高质量内容，并持续提升有效线索数量" },
   "workflows": [
-    { "id": "weekly-review", "name": "内容数据复盘", "schedule": "每周一", "output": "选题与渠道调整建议" },
-    { "id": "daily-feedback", "name": "评论与私信检查", "schedule": "每天", "output": "待跟进用户清单" },
-    { "id": "monthly-plan", "name": "月度选题规划", "schedule": "每月末", "output": "下月内容排期" }
+    {
+      "id": "weekly-review", "name": "内容数据复盘", "trigger": "每周一", "output": "选题与渠道调整建议", "enabled": true,
+      "steps": [
+        { "id": "review-input", "type": "note", "title": "确认上周数据范围" },
+        { "id": "review-check", "type": "check", "title": "检查数据完整性" },
+        { "id": "review-transform", "type": "transform", "title": "汇总渠道与内容表现" },
+        { "id": "review-approval", "type": "approval", "title": "确认复盘结论" },
+        { "id": "review-output", "type": "output", "title": "生成调整建议" }
+      ]
+    },
+    {
+      "id": "daily-feedback", "name": "评论与私信检查", "trigger": "每天", "output": "待跟进用户清单", "enabled": true,
+      "steps": [
+        { "id": "feedback-input", "type": "note", "title": "确认检查范围" },
+        { "id": "feedback-check", "type": "check", "title": "检查输入完整性" },
+        { "id": "feedback-approval", "type": "approval", "title": "确认待跟进名单" },
+        { "id": "feedback-output", "type": "output", "title": "生成本地清单" }
+      ]
+    }
   ],
   "connectors": [
     { "id": "local-files", "type": "local-files", "label": "本地文件", "permission": "read" },

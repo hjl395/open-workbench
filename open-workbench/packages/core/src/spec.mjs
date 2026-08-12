@@ -1,6 +1,7 @@
 const OPS = new Set(["sum", "count", "count_distinct", "average", "ratio"]);
 const FORMATS = new Set(["number", "currency", "percent"]);
 const PERMISSIONS = new Set(["none", "read", "write", "high-risk-write"]);
+import { validateWorkflow } from "./workflow.mjs";
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -12,6 +13,7 @@ export function validateSpec(spec, inspection = null) {
   assert(spec.identity?.role?.trim(), "identity.role is required");
   assert(spec.identity?.outcome?.trim(), "identity.outcome is required");
   assert(Array.isArray(spec.workflows), "workflows must be an array");
+  for (const workflow of spec.workflows) validateWorkflow(workflow);
   assert(Array.isArray(spec.connectors), "connectors must be an array");
   assert(Array.isArray(spec.dashboard?.metrics), "dashboard.metrics must be an array");
   assert(Array.isArray(spec.dashboard?.filters), "dashboard.filters must be an array");
