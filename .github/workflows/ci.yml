@@ -30,8 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Scan the complete working tree for secrets
+        uses: docker://zricethezav/gitleaks:v8.24.3
         with:
-          fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          args: dir /github/workspace --redact --exit-code=1
